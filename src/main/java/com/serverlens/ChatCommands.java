@@ -1,7 +1,6 @@
 package com.serverlens;
 
 import com.sun.management.OperatingSystemMXBean;
-import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.SharedConstants;
@@ -22,30 +21,21 @@ public final class ChatCommands {
 
     private ChatCommands() {}
 
-    public static void register() {
-        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
-            String raw = message.getSignedContent().trim();
-            if (!raw.startsWith("#")) return true;
+    /** Returns true if the chat message was a ServerLens command (message gets cancelled). */
+    public static boolean handle(ServerPlayerEntity sender, String raw) {
+        if (raw == null) return false;
+        String cmd = raw.trim().toLowerCase(Locale.ROOT);
+        if (!cmd.equals("#pl") && !cmd.equals("#ver") && !cmd.equals("#info")) return false;
 
-            String cmd = raw.toLowerCase(Locale.ROOT);
-            if (!cmd.equals("#pl") && !cmd.equals("#ver") && !cmd.equals("#info")) return true;
+        MinecraftServer server = sender.getServer();
+        if (server == null) return false;
 
-            MinecraftServer server = sender.getServer();
-            if (server == null) return true;
-
-            // Operators only (or the owner in singleplayer)
-            if (!(sender.hasPermissionLevel(2) || server.isSingleplayer())) {
-                sender.sendMessage(Text.literal("You don't have permission.").formatted(Formatting.RED));
-                return false;
-            }
-
-            switch (cmd) {
-                case "#pl" -> showPlugins(sender);
-                case "#ver" -> showVersion(sender, server);
-                case "#info" -> showInfo(sender, server);
-            }
-            return false; // cancel the chat message
-        });
+        switch (cmd) {
+            case "#pl" -> showPlugins(sender);
+            case "#ver" -> showVersion(sender, server);
+            case "#info" -> showInfo(sender, server);
+        }
+        return true;
     }
 
     // ---------------- #pl ----------------
