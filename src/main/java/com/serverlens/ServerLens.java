@@ -30,6 +30,6 @@ public class ServerLens implements ModInitializer {
             index = (index + 1) % TICKS.length;
         });
 
-        ChatCommands.register();
+        System.out.println("[ServerLens] ServerLens loaded");
     }
 }
