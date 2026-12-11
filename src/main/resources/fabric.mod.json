@@ -3,15 +3,13 @@
   "id": "serverlens",
   "version": "${version}",
   "name": "ServerLens",
-  "description": "Chat commands (#pl, #ver, #info) for server details + detailed item tooltips (enchantments & attributes).",
+  "description": "Client-side mod: #pl, #ver, #info for any server (Paper/Spigot/etc) + detailed item tooltips.",
   "authors": ["You"],
   "license": "MIT",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "main": ["com.serverlens.ServerLens"],
     "client": ["com.serverlens.ServerLensClient"]
   },
-  "mixins": ["serverlens.mixins.json"],
   "depends": {
     "fabricloader": ">=0.14.21",
     "minecraft": "~1.20.1",
