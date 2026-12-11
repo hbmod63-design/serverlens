@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "serverlens",
+  "version": "${version}",
+  "name": "ServerLens",
+  "description": "Chat commands (#pl, #ver, #info) for server details + detailed item tooltips (enchantments & attributes).",
+  "authors": ["abo9kr"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.serverlens.ServerLens"],
+    "client": ["com.serverlens.ServerLensClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.21",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}
