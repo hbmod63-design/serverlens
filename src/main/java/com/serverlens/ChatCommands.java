@@ -1,144 +1,121 @@
 package com.serverlens;
 
-import com.sun.management.OperatingSystemMXBean;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
-import net.minecraft.SharedConstants;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.client.network.ServerInfo;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
-import java.lang.management.ManagementFactory;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 public final class ChatCommands {
 
     private ChatCommands() {}
 
-    /** Returns true if the chat message was a ServerLens command (message gets cancelled). */
-    public static boolean handle(ServerPlayerEntity sender, String raw) {
-        if (raw == null) return false;
-        String cmd = raw.trim().toLowerCase(Locale.ROOT);
-        if (!cmd.equals("#pl") && !cmd.equals("#ver") && !cmd.equals("#info")) return false;
+    public static void register() {
+        // Runs on the client BEFORE the message is sent to the server.
+        ClientSendMessageEvents.ALLOW_CHAT.register(message -> {
+            String cmd = message.trim().toLowerCase(Locale.ROOT);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.player == null || mc.getNetworkHandler() == null) return true;
 
-        MinecraftServer server = sender.getServer();
-        if (server == null) return false;
-
-        switch (cmd) {
-            case "#pl" -> showPlugins(sender);
-            case "#ver" -> showVersion(sender, server);
-            case "#info" -> showInfo(sender, server);
-        }
-        return true;
+            switch (cmd) {
+                case "#pl" -> showPlugins(mc);
+                case "#ver" -> showVersion(mc);
+                case "#info" -> showInfo(mc);
+                default -> {
+                    return true; // normal chat message
+                }
+            }
+            return false; // cancel: don't send "#xx" to the server
+        });
     }
 
     // ---------------- #pl ----------------
-    private static void showPlugins(ServerPlayerEntity p) {
-        List<ModContainer> mods = FabricLoader.getInstance().getAllMods().stream()
-                .filter(m -> !"builtin".equals(m.getMetadata().getType()))
-                .filter(m -> {
-                    String id = m.getMetadata().getId();
-                    return !id.startsWith("fabric-") || id.equals("fabric-api");
-                })
-                .sorted(Comparator.comparing(m -> m.getMetadata().getName().toLowerCase(Locale.ROOT)))
-                .toList();
+    private static void showPlugins(MinecraftClient mc) {
+        ClientPlayNetworkHandler h = mc.getNetworkHandler();
+        Set<String> names = new TreeSet<>();
 
-        p.sendMessage(Text.literal("Plugins/Mods (" + mods.size() + "):")
-                .formatted(Formatting.GOLD, Formatting.BOLD));
-        for (ModContainer m : mods) {
-            p.sendMessage(Text.literal(" - " + m.getMetadata().getName()).formatted(Formatting.GREEN)
-                    .append(Text.literal(" v" + m.getMetadata().getVersion().getFriendlyString())
-                            .formatted(Formatting.GRAY)));
+        // Plugin names are visible as "plugin:command" in the command tree
+        for (var node : h.getCommandDispatcher().getRoot().getChildren()) {
+            String n = node.getName();
+            int i = n.indexOf(':');
+            if (i > 0) names.add(n.substring(0, i));
         }
+
+        say(mc, Text.literal("Plugins detected (" + names.size() + "):")
+                .formatted(Formatting.GOLD, Formatting.BOLD));
+        if (names.isEmpty()) {
+            say(mc, Text.literal(" No plugin names found in the command list.").formatted(Formatting.GRAY));
+        }
+        for (String n : names) {
+            say(mc, Text.literal(" - " + n).formatted(Formatting.GREEN));
+        }
+        say(mc, Text.literal("Also sending /plugins ...").formatted(Formatting.DARK_GRAY));
+        h.sendChatCommand("plugins");
     }
 
     // ---------------- #ver ----------------
-    private static void showVersion(ServerPlayerEntity p, MinecraftServer server) {
-        FabricLoader loader = FabricLoader.getInstance();
-        String loaderVer = loader.getModContainer("fabricloader")
-                .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
-        String apiVer = loader.getModContainer("fabric-api")
-                .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("not installed");
+    private static void showVersion(MinecraftClient mc) {
+        ServerInfo si = mc.getCurrentServerEntry();
 
-        p.sendMessage(Text.literal("Server Version").formatted(Formatting.GOLD, Formatting.BOLD));
-        p.sendMessage(kv("Minecraft", server.getVersion()));
-        p.sendMessage(kv("Type", server.getServerModName() + " (Fabric Loader " + loaderVer + ")"));
-        p.sendMessage(kv("Fabric API", apiVer));
-        p.sendMessage(kv("Protocol", String.valueOf(SharedConstants.getGameVersion().getProtocolVersion())));
-        p.sendMessage(kv("Java", System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")"));
+        say(mc, Text.literal("Server Version").formatted(Formatting.GOLD, Formatting.BOLD));
+        say(mc, kv("Brand", String.valueOf(mc.player.getServerBrand())));
+        if (si != null) {
+            say(mc, kv("Version (ping)", si.version.getString()));
+            say(mc, kv("Protocol", String.valueOf(si.protocolVersion)));
+            say(mc, kv("Address", si.address));
+        }
+        say(mc, kv("Your client", "Minecraft " + net.minecraft.SharedConstants.getGameVersion().getName()));
+        say(mc, Text.literal("Also sending /version ...").formatted(Formatting.DARK_GRAY));
+        mc.getNetworkHandler().sendChatCommand("version");
     }
 
     // ---------------- #info ----------------
-    private static void showInfo(ServerPlayerEntity p, MinecraftServer server) {
-        Runtime rt = Runtime.getRuntime();
-        long max = rt.maxMemory();
-        long total = rt.totalMemory();
-        long used = total - rt.freeMemory();
+    private static void showInfo(MinecraftClient mc) {
+        ClientPlayNetworkHandler h = mc.getNetworkHandler();
+        ServerInfo si = mc.getCurrentServerEntry();
 
-        p.sendMessage(Text.literal("Server Info").formatted(Formatting.GOLD, Formatting.BOLD));
+        say(mc, Text.literal("Server Info").formatted(Formatting.GOLD, Formatting.BOLD));
 
-        p.sendMessage(kv("CPU", cpuName()));
-        p.sendMessage(kv("Cores", String.valueOf(rt.availableProcessors())));
-
-        if (ManagementFactory.getOperatingSystemMXBean() instanceof OperatingSystemMXBean os) {
-            p.sendMessage(kv("CPU Load (system)", pct(os.getCpuLoad())));
-            p.sendMessage(kv("CPU Load (server)", pct(os.getProcessCpuLoad())));
-            long totalRam = os.getTotalMemorySize();
-            long freeRam = os.getFreeMemorySize();
-            p.sendMessage(kv("System RAM", mb(totalRam - freeRam) + " / " + mb(totalRam)));
+        if (si != null) {
+            say(mc, kv("Name", si.name));
+            say(mc, kv("Address", si.address));
+            say(mc, kv("MOTD", si.label.getString().replace('\n', ' ')));
+            say(mc, kv("Players (ping)", si.playerCountLabel.getString()));
+        } else {
+            say(mc, kv("Mode", "Singleplayer / unknown server"));
         }
 
-        p.sendMessage(kv("JVM RAM (used)", mb(used) + " / " + mb(max) + " (max)"));
-        p.sendMessage(kv("JVM RAM (allocated)", mb(total)));
-        p.sendMessage(kv("TPS", String.format(Locale.ROOT, "%.2f", ServerLens.tps())));
-        p.sendMessage(kv("MSPT", String.format(Locale.ROOT, "%.2f ms", ServerLens.mspt())));
-        p.sendMessage(kv("Players", server.getCurrentPlayerCount() + " / " + server.getMaxPlayerCount()));
+        say(mc, kv("Brand", String.valueOf(mc.player.getServerBrand())));
 
-        int worlds = 0;
-        for (var ignored : server.getWorlds()) worlds++;
-        p.sendMessage(kv("Worlds", String.valueOf(worlds)));
-        p.sendMessage(kv("OS", System.getProperty("os.name") + " " + System.getProperty("os.version")
-                + " (" + System.getProperty("os.arch") + ")"));
-        p.sendMessage(kv("Uptime", uptime(ManagementFactory.getRuntimeMXBean().getUptime())));
+        PlayerListEntry me = h.getPlayerListEntry(mc.player.getUuid());
+        if (me != null) say(mc, kv("Your ping", me.getLatency() + " ms"));
+
+        say(mc, kv("Players (tab)", String.valueOf(h.getPlayerList().size())));
+
+        if (mc.world != null) {
+            say(mc, kv("Dimension", mc.world.getRegistryKey().getValue().toString()));
+            say(mc, kv("Difficulty", mc.world.getDifficulty().getName()));
+            say(mc, kv("World time", String.valueOf(mc.world.getTimeOfDay() % 24000)));
+            say(mc, kv("Day", String.valueOf(mc.world.getTimeOfDay() / 24000)));
+        }
+
+        say(mc, Text.literal("Server CPU/RAM are not sent to clients.").formatted(Formatting.DARK_GRAY));
     }
 
     // ---------------- helpers ----------------
+    private static void say(MinecraftClient mc, Text text) {
+        mc.inGameHud.getChatHud().addMessage(text);
+    }
+
     private static MutableText kv(String key, String value) {
         return Text.literal(key + ": ").formatted(Formatting.YELLOW)
                 .append(Text.literal(value).formatted(Formatting.WHITE));
-    }
-
-    private static String mb(long bytes) {
-        return (bytes / 1024 / 1024) + " MB";
-    }
-
-    private static String pct(double v) {
-        return v < 0 ? "N/A" : String.format(Locale.ROOT, "%.1f%%", v * 100.0);
-    }
-
-    private static String uptime(long ms) {
-        long s = ms / 1000;
-        return String.format(Locale.ROOT, "%dd %02dh %02dm %02ds", s / 86400, (s % 86400) / 3600, (s % 3600) / 60, s % 60);
-    }
-
-    private static String cpuName() {
-        try {
-            Path cpuinfo = Path.of("/proc/cpuinfo");
-            if (Files.exists(cpuinfo)) {
-                for (String line : Files.readAllLines(cpuinfo)) {
-                    if (line.startsWith("model name")) {
-                        return line.substring(line.indexOf(':') + 1).trim();
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        String env = System.getenv("PROCESSOR_IDENTIFIER");
-        return env != null ? env : System.getProperty("os.arch");
     }
 }
